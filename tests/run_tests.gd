@@ -35,6 +35,7 @@ func _init() -> void:
 	test_schedule()
 	test_season()
 	test_anim_speed()
+	test_throw_facing()
 	test_frames()
 	test_full_games()
 	print("%d passed, %d failed" % [passed, failed])
@@ -423,6 +424,25 @@ func test_frames() -> void:
 	check(Field.frame(rb, "block", 0) == Tune.frame_default("RB", "block").split(",")[0], "an empty list falls back to the game's own frames")
 	check("fr_QB_gun=" in Tune.defaults_text(), "frame settings are in COPY AS DEFAULTS")
 	Tune.reset()
+
+
+func test_throw_facing() -> void:
+	# Your quarterback faces where you aim, and throws that way: left too.
+	for way in [-1, 1]:
+		var g := user_offense(40.0, "slants", 300 + way)
+		g.hike()
+		step_until(g, func(): return g.t > 1.0 or g.phase != "live", 2.0)
+		var d: int = g.dir[0]
+		var target: Vector2 = g.qb.at + Vector2(way * d * 12.0, 4.0)
+		g.aiming = true
+		g.aim_to = target
+		g.step(1.0 / 120.0)
+		check(g.qb.face == (1 if target.x > g.qb.at.x else -1), "aiming %s, the quarterback faces that way" % ("backward" if way < 0 else "forward"))
+		g.player_throw(target)
+		var want := 1 if g.ball.to.x > g.ball.from.x else -1
+		check(g.qb.face == want, "throwing %s, he faces the throw (face %d, want %d)" % ["backward" if way < 0 else "forward", g.qb.face, want])
+		g.step(1.0 / 120.0, Vector2(-want, 0))
+		check(g.qb.face == want, "and keeps facing it through the follow-through")
 
 
 func test_downs() -> void:

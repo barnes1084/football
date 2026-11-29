@@ -84,6 +84,8 @@ var qb: P = null
 var controlled: P = null
 var user_slot := "LB2"
 var aiming := false
+## Where the person is aiming a throw (the quarterback turns to face it).
+var aim_to := Vector2.ZERO
 
 ## "call" (picking plays), "presnap", "live", "dead" (after the whistle),
 ## "kick" (a punt or field goal in the air) or "final".
@@ -762,6 +764,9 @@ func _throw(to: Vector2, rec: P) -> void:
 	carrier = null
 	mode_t = t
 	qb.set_act("throw")
+	# He throws facing where it's going: left as well as right.
+	if absf(to.x - from.x) > 0.05:
+		qb.face = 1 if to.x > from.x else -1
 	aiming = false
 	events.append({type = "throw", team = qb.team})
 	for p: P in players:
@@ -966,6 +971,12 @@ func _live(dt: float, move: Vector2) -> void:
 		if p.wall:
 			# Linemen in the wall face the defense, even backpedaling.
 			p.face = dir[poss]
+		elif p == qb and aiming and carrier == qb:
+			# Winding up: facing where he's aiming, even moving the other way.
+			if absf(aim_to.x - p.at.x) > 0.05:
+				p.face = 1 if aim_to.x > p.at.x else -1
+		elif p == qb and p.act == "throw" and p.act_t < 0.5:
+			pass
 		elif absf(p.vel.x) > 0.4:
 			p.face = 1 if p.vel.x > 0 else -1
 	_blocks(dt)

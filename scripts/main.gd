@@ -116,6 +116,37 @@ func _shot(spec: String) -> void:
 				await _wait(0.2)
 				settings._open_picker(Tune.all_items().filter(func(t): return t.get("key", "") == "fr_RB_carry")[0], {update = func(): pass})
 			await _wait(0.5)
+		"throw_left", "throw_left_release":
+			# Aim a pass backward (to the left of the screen) with a real drag.
+			_start_game(5, "balanced", 3, "strong_d", false, 0)
+			g.give_ball(0, 30.0)
+			_choose_offense("verticals")
+			await _wait(0.4)
+			g.hike()
+			await _wait(1.0)
+			var vs := get_viewport().get_visible_rect().size
+			var a := Vector2(vs.x * 0.3, vs.y * 0.5)
+			var e := InputEventScreenTouch.new()
+			e.index = 0
+			e.position = a
+			e.pressed = true
+			Input.parse_input_event(e)
+			await get_tree().process_frame
+			for i in 6:
+				var dv := InputEventScreenDrag.new()
+				dv.index = 0
+				dv.position = a + Vector2(g.dir[g.poss] * vs.y * 0.05 * (i + 1), -20.0 * (i + 1))
+				Input.parse_input_event(dv)
+				await get_tree().process_frame
+			if what == "throw_left_release":
+				var up := InputEventScreenTouch.new()
+				up.index = 0
+				up.position = a + Vector2(g.dir[g.poss] * vs.y * 0.3, -120)
+				up.pressed = false
+				Input.parse_input_event(up)
+				await get_tree().process_frame
+				await _wait(0.05)
+			print("THROW face=%d dir=%d aiming=%s act=%s" % [g.qb.face, g.dir[g.poss], g.aiming, g.qb.act])
 		"drill_pre":
 			_drill = {play = "run", line = 5, qb = true, rb = true, lb = false, side = "offense", dl = 0.7, ol = 0.7}
 			_start_drill()
@@ -860,6 +891,7 @@ func _update_aim() -> void:
 	var raw := g.qb.at + dir_f * frac * g.max_throw()
 	var a := g.aim_point(raw)
 	field.aim = {from = g.qb.at, to = a.to, rec = a.rec, raw = raw, ok = frac >= Tune.v.minPull}
+	g.aim_to = a.to
 
 
 func stick_vector() -> Vector2:
