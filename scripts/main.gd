@@ -95,7 +95,7 @@ func _shot(spec: String) -> void:
 			await _wait(0.5)
 			g.drill_snap()
 			await _wait(0.12)
-		"frames", "frames_pick":
+		"frames", "frames_pick", "anim":
 			# The FRAMES settings for running backs (and the picker).
 			Tune.dev = true
 			_open_settings(show_title)
@@ -103,9 +103,15 @@ func _shot(spec: String) -> void:
 			var gi := 0
 			for t in Tune.visible_items():
 				if t.has("group"):
-					if t.group == "FRAMES: RB":
+					if t.group == ("ANIMATION" if what == "anim" else "FRAMES: RB"):
 						settings.show_page(gi)
 					gi += 1
+			if what == "anim":
+				# Move the preview's speed: the list's slider follows.
+				settings._preview.set_pos("OL")
+				settings._preview.speed.value = 2.0
+				await _wait(0.2)
+				print("ANIM CHECK animOL=%.2f" % Tune.v.animOL)
 			if what == "frames_pick":
 				await _wait(0.2)
 				settings._open_picker(Tune.all_items().filter(func(t): return t.get("key", "") == "fr_RB_carry")[0], {update = func(): pass})

@@ -9,6 +9,8 @@ signal closed
 
 var _rows := []  # {t, update}
 var _pages := []
+var _page_groups := []
+var _preview: AnimPreview
 var _tabs := []
 var _scroll: ScrollContainer
 var _col: VBoxContainer
@@ -40,6 +42,7 @@ func _build() -> void:
 		c.queue_free()
 	_rows.clear()
 	_pages.clear()
+	_page_groups.clear()
 	_tabs.clear()
 	_built_dev = Tune.dev
 	var col := _col
@@ -73,6 +76,15 @@ func _build() -> void:
 		tabs_scroll.custom_minimum_size.y = 96
 		tabs_scroll.add_child(tabs)
 		col.add_child(tabs_scroll)
+	# The live animation preview, shown on the ANIMATION and FRAMES tabs.
+	_preview = AnimPreview.new()
+	_preview.visible = false
+	_preview.speed_changed.connect(func():
+		for r in _rows:
+			if r.t.key.begins_with("anim"):
+				r.update.call()
+		_save())
+	col.add_child(_preview)
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -99,6 +111,7 @@ func _build() -> void:
 			grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			pages.add_child(grid)
 			_pages.append(grid)
+			_page_groups.append(t.group)
 		else:
 			_pages[-1].add_child(_row(t))
 	if not resized.is_connected(_fit_columns):
@@ -118,6 +131,11 @@ func show_page(i: int) -> void:
 		if j >= _tabs.size():
 			continue
 		UI.style_button(_tabs[j], UI.RED if j == i else Color("#2c4a8a"), UI.GOLD if j == i else Color(1, 1, 1, 0.3))
+	# The preview: on the animation tab (any position), on a FRAMES tab (that one).
+	var grp: String = _page_groups[i] if i < _page_groups.size() else ""
+	_preview.visible = grp == "ANIMATION" or grp.begins_with("FRAMES: ")
+	if grp.begins_with("FRAMES: "):
+		_preview.set_pos(grp.substr(8))
 	_scroll.scroll_vertical = 0
 
 
@@ -243,6 +261,8 @@ func _row(t: Dictionary) -> Control:
 		s.custom_minimum_size.y = 44
 		s.focus_mode = Control.FOCUS_NONE
 		s.value_changed.connect(func(x):
+			if t.key.begins_with("anim") and t.key != "animAll" and _preview != null:
+				_preview.set_pos(t.key.substr(4))
 			if is_equal_approx(float(Tune.v[t.key]), x):
 				return
 			Tune.v[t.key] = x
@@ -388,3 +408,150 @@ func _pose_button(pose: String, h: float, order: int) -> Button:
 	l.clip_text = true
 	v.add_child(l)
 	return b
+
+
+## A live preview of one position's animations: the stance, running each
+## way, carrying the ball, blocking (and the linemen's pocket set), each
+## playing its frames at the position's speed, in team colors, with how
+## many frames a second it turns over. Above it: the positions, and that
+## position's speed.
+class AnimPreview:
+	extends PanelContainer
+
+	signal speed_changed
+
+	const POSITIONS := ["QB", "RB", "FB", "WR", "TE", "C", "OL", "DL", "LB", "CB", "S"]
+	const SLOTS := [["stance", "STANCE"], ["run_side", "SIDE"], ["run_up", "UP"], ["run_down", "DOWN"], ["run_diagup", "DIAG UP"],
+		["run_diagdown", "DIAG DOWN"], ["carry", "WITH BALL"], ["block", "BLOCK"], ["set", "SET"]]
+
+	var pos := "RB"
+	var p: Game.P
+	var dist := 0.0
+	var t := 0.0
+	var figs := []  # {slot, rect, label}
+	var pos_buttons := {}
+	var speed: HSlider
+	var speed_label: Label
+	var mat: ShaderMaterial
+	var row: HBoxContainer
+
+	func _ready() -> void:
+		var box := StyleBoxFlat.new()
+		box.bg_color = Color(0.17, 0.42, 0.2, 0.95)
+		box.set_corner_radius_all(18)
+		box.set_content_margin_all(12)
+		add_theme_stylebox_override("panel", box)
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 6)
+		add_child(v)
+		var head := HBoxContainer.new()
+		v.add_child(head)
+		var l := UI.label("PREVIEW", 22, UI.GOLD, HORIZONTAL_ALIGNMENT_LEFT)
+		l.autowrap_mode = TextServer.AUTOWRAP_OFF
+		head.add_child(l)
+		for ps in POSITIONS:
+			var b := UI.button(ps, func(): set_pos(ps))
+			b.add_theme_font_size_override("font_size", 18)
+			head.add_child(b)
+			pos_buttons[ps] = b
+		speed_label = UI.label("", 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+		speed_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+		speed_label.custom_minimum_size.x = 230
+		head.add_child(speed_label)
+		speed = HSlider.new()
+		speed.min_value = 0.2
+		speed.max_value = 3.0
+		speed.step = 0.05
+		speed.custom_minimum_size = Vector2(260, 40)
+		speed.focus_mode = Control.FOCUS_NONE
+		speed.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		speed.value_changed.connect(func(x):
+			Tune.v[_speed_key()] = x
+			speed_changed.emit())
+		head.add_child(speed)
+		row = HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 8)
+		v.add_child(row)
+		var shader := Shader.new()
+		shader.code = Field.SHADER
+		mat = ShaderMaterial.new()
+		mat.shader = shader
+		var team: Dictionary = Teams.TEAMS[5]
+		mat.set_shader_parameter("helmet", Color(team.helmet))
+		mat.set_shader_parameter("jersey", Color(team.jersey))
+		set_pos(pos)
+
+	## The speed setting for the position shown (the center animates as a lineman).
+	func _speed_key() -> String:
+		return "anim" + ("OL" if pos == "C" else pos)
+
+	func set_pos(ps: String) -> void:
+		if not ps in POSITIONS:
+			return
+		pos = ps
+		p = Game.P.new()
+		p.role = "OL" if ps == "C" else ps
+		p.slot = "C" if ps == "C" else ps
+		for k in pos_buttons:
+			UI.style_button(pos_buttons[k], UI.RED if k == ps else Color("#2c4a8a"), UI.GOLD if k == ps else Color(1, 1, 1, 0.3))
+		if speed:
+			speed.set_value_no_signal(float(Tune.v.get(_speed_key(), 1.0)))
+		for c in row.get_children() if row else []:
+			c.queue_free()
+		figs.clear()
+		if row == null:
+			return
+		for sl in SLOTS:
+			if sl[0] == "set" and not ps in ["OL", "C"]:
+				continue
+			var cell := VBoxContainer.new()
+			cell.add_theme_constant_override("separation", 0)
+			var rect := TextureRect.new()
+			rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			rect.custom_minimum_size = Vector2(150, 150)
+			rect.material = mat.duplicate()
+			cell.add_child(rect)
+			var name := UI.label(sl[1], 17, Color.WHITE)
+			name.autowrap_mode = TextServer.AUTOWRAP_OFF
+			cell.add_child(name)
+			var rate := UI.label("", 15, UI.PALE)
+			rate.autowrap_mode = TextServer.AUTOWRAP_OFF
+			cell.add_child(rate)
+			row.add_child(cell)
+			figs.append({slot = sl[0], rect = rect, rate = rate})
+
+	func _process(dt: float) -> void:
+		if not is_visible_in_tree() or p == null:
+			return
+		var game_speed: float = Tune.v.gameSpeed
+		dt *= game_speed
+		t += dt
+		# Running at this position's usual speed, as in a game.
+		var base: Dictionary = Teams.BASE[p.role]
+		var run: float = (5.6 + float(base.spd) * 3.6) * Tune.v.runSpeed
+		dist += run * dt
+		var anim := Field.anim_speed(p)
+		speed_label.text = "%s SPEED %.2f×" % [pos, float(Tune.v.get(_speed_key(), 1.0))]
+		if not speed.has_focus() and absf(speed.value - float(Tune.v.get(_speed_key(), 1.0))) > 0.001:
+			speed.set_value_no_signal(float(Tune.v.get(_speed_key(), 1.0)))
+		for f in figs:
+			var pose := ""
+			var fps := 0.0
+			match f.slot:
+				"stance":
+					pose = Field.frame(p, "stance", int(t / 1.2))
+				"block":
+					pose = Field.frame(p, "block", int(t * 1000.0 * anim / 220.0))
+					fps = 1000.0 / 220.0 * anim
+				"set":
+					pose = Field.frame(p, "set", int(t * Tune.v.wallSetSpeed * anim / 0.35))
+					fps = Tune.v.wallSetSpeed * anim / 0.35
+				_:
+					pose = Field.frame(p, f.slot, int(dist * anim / 0.9))
+					fps = run * anim / 0.9
+			var rect: TextureRect = f.rect
+			rect.texture = Field.tex("light", pose)
+			rect.material.set_shader_parameter("mask_tex", Field.tex("light", pose, true))
+			f.rate.text = ("%.1f frames/s" % (fps * game_speed)) if fps > 0 else "one per player"

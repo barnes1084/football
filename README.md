@@ -198,6 +198,14 @@ computer's play.
 | `gridiron-north.aab` (Google Play) | Only the player settings |
 | The Godot editor or a desktop run | Tap the GRIDIRON NORTH title 7 times to turn developer mode on or off |
 
+The **ANIMATION** tab and every **FRAMES** tab open with a live
+**preview**: one position animating in every slot side by side (stance,
+running sideways, up, down and on both diagonals, with the ball, blocking,
+and the linemen's set), in team colors, each with how many frames a second
+it turns over. Pick the position with the buttons along its top and change
+its speed with the slider next to them; the preview (and the slider in the
+list) follow at once, as do frames picked on a FRAMES tab.
+
 The **FRAMES** tabs (one per position: quarterback, running back,
 fullback, receiver, tight end, center, offensive and defensive lineman,
 linebacker, corner, safety) pick which pictures each position uses: the
