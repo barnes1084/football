@@ -264,26 +264,11 @@ func pose_for(p) -> String:
 	if phase == "presnap" or (phase == "kick" and p != g.qb):
 		if moving:
 			return run_pose(p, cyc)
-		match p.role:
-			"OL":
-				# The center bends over the ball.
-				if p.slot == "C":
-					return "snap"
-				return "stance" if p.id % 2 == 0 or g.drill else "stance2"
-			"DL":
-				return "stance" if p.id % 2 == 0 or g.drill else "stance2"
-			"QB":
-				# Under center, hands under the center; in the shotgun, set and waiting.
-				var depth := absf(p.at.x - g.los_x())
-				return "qb_under" if depth < 2.5 else "ready"
-			"RB", "FB":
-				return "rb_set"
-			"WR", "TE":
-				return "set"
-			"LB":
-				return "lb" if p.id % 2 == 0 else "lb2"
-			_:
-				return "ready"
+		# A quarterback under center, or back in the shotgun.
+		if p.role == "QB" and absf(p.at.x - g.los_x()) >= 2.5:
+			return frame(p, "gun", 0)
+		# Each player takes one of his position's stances, in turn.
+		return frame(p, "stance", 0 if g.drill else p.id)
 	if phase == "kick" and p == g.qb:
 		return "follow" if p.act_t > 0.15 else "release"
 	if p.act == "throw" and p.act_t < 0.5:
@@ -298,17 +283,14 @@ func pose_for(p) -> String:
 	if p.wall and phase in ["live", "dead"]:
 		if p.engaged != null:
 			# Hands out, punching: the blocking stance.
-			return "passblock"
+			return frame(p, "block", int(Time.get_ticks_msec() * anim / 260.0 + p.id))
 		if moving:
 			# Backpedaling into his set: short shuffle steps in the crouch.
-			return "lb" if int(p.dist * anim / 0.35) % 2 == 0 else "lb2"
-		return "lb"
+			return frame(p, "set", int(p.dist * anim / 0.35))
+		return frame(p, "set", 0)
 	if p.engaged != null:
-		var push := int(Time.get_ticks_msec() * anim / 220.0 + p.id) % 2 == 0
-		if p.team == g.poss:
-			return "push1" if push else "push2"
-		# Driving into his man: low, leaning in, fists out.
-		return "lunge" if push else "block"
+		# Blocking, or (a rusher) driving into his man: low, leaning in, fists out.
+		return frame(p, "block", int(Time.get_ticks_msec() * anim / 220.0 + p.id))
 	if p == g.carrier:
 		if p == g.qb and g.aiming and g.can_throw():
 			return "windup2" if p.act_t < 0 else "windup"
@@ -353,8 +335,42 @@ static func anim_speed(p) -> float:
 	return float(Tune.v.get("anim" + p.role, 1.0)) * float(Tune.v.get("animAll", 1.0))
 
 
+static var _frame_cache := {}
+
+
+## A player's frame `i` for a slot (in turn), from the FRAMES settings for
+## his position. Names that aren't poses are skipped; an empty list falls
+## back to the game's own.
+static func frame(p, slot: String, i: int) -> String:
+	var pos: String = "C" if p.role == "OL" and p.slot == "C" else p.role
+	var key := "fr_%s_%s" % [pos, slot]
+	var text: String = str(Tune.v.get(key, ""))
+	var ck := key + "=" + text
+	var list: Array = _frame_cache.get(ck, [])
+	if list.is_empty():
+		for n in text.split(",", false):
+			if meta_has(n.strip_edges()):
+				list.append(n.strip_edges())
+		if list.is_empty():
+			for n in Tune.frame_default(pos, slot).split(",", false):
+				list.append(n)
+		_frame_cache[ck] = list
+	return list[posmod(i, list.size())]
+
+
+static func meta_has(pose: String) -> bool:
+	meta("stand")
+	return _meta.has(pose) and pose != "ball"
+
+
+## Every pose there is, for the frame picker.
+static func pose_names() -> Array:
+	meta("stand")
+	return _meta.keys().filter(func(n): return n != "ball")
+
+
 func run_pose(p, cyc: int) -> String:
-	return RUN_DIRS[run_dir(p)][cyc % 4]
+	return frame(p, "run_" + run_dir(p), cyc)
 
 
 ## The ball carrier: the ball-in-arm frames running sideways; the
@@ -362,9 +378,9 @@ func run_pose(p, cyc: int) -> String:
 func _carry_pose(p, cyc: int) -> String:
 	var d := run_dir(p)
 	if d == "side":
-		return POSES_CARRY[cyc % 4]
+		return frame(p, "carry", cyc)
 	carrier_ball = true
-	return RUN_DIRS[d][cyc % 4]
+	return frame(p, "run_" + d, cyc)
 
 
 func text(ci: CanvasItem, s: String, pos: Vector2, size: int, color: Color, outline := 8) -> void:

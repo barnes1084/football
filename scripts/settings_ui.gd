@@ -190,7 +190,22 @@ func _row(t: Dictionary) -> Control:
 	# Lambdas copy locals when created, so they share `ref` to reach `ref.update`.
 	var ref := {}
 	var kind: String = t.get("type", "")
-	if kind == "bool":
+	if kind == "frames":
+		# The frames, as little pictures, and a button to change them.
+		var strip := HFlowContainer.new()
+		v.add_child(strip)
+		var edit := UI.button("EDIT", func(): pass)
+		edit.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		edit.add_theme_font_size_override("font_size", 22)
+		edit.pressed.connect(func(): _open_picker(t, ref))
+		v.add_child(edit)
+		ref.update = func():
+			for c in strip.get_children():
+				c.queue_free()
+			for n in str(Tune.v[t.key]).split(",", false):
+				strip.add_child(_thumb(n, 56))
+			value.text = ""
+	elif kind == "bool":
 		var b := UI.button("", func(): pass)
 		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		b.custom_minimum_size.x = 140
@@ -262,3 +277,114 @@ func _reset_all() -> void:
 	for r in _rows:
 		r.update.call()
 	_save()
+
+
+## A pose's picture, `h` pixels tall.
+static func _thumb(pose: String, h: float) -> Control:
+	var tr := TextureRect.new()
+	var path := "res://assets/players/light/%s.png" % pose
+	if ResourceLoader.exists(path):
+		tr.texture = load(path)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.custom_minimum_size = Vector2(h * 0.9, h)
+	tr.tooltip_text = pose
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return tr
+
+
+## Picks the frames for one slot: the chosen frames in order along the top
+## (tap one to take it out), every pose below (tap to add it to the end).
+func _open_picker(t: Dictionary, ref: Dictionary) -> void:
+	var chosen: Array = Array(str(Tune.v[t.key]).split(",", false))
+	var layer := Control.new()
+	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(layer)
+	var bg := ColorRect.new()
+	bg.color = Color(0.02, 0.04, 0.12, 0.98)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(bg)
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 30)
+	layer.add_child(margin)
+	var col := VBoxContainer.new()
+	margin.add_child(col)
+	var head := HBoxContainer.new()
+	var title := UI.label(t.label, 34, UI.GOLD, HORIZONTAL_ALIGNMENT_LEFT)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	col.add_child(head)
+	col.add_child(UI.label("In order: tap a frame to take it out. Tap a pose below to add it at the end.", 20, UI.PALE, HORIZONTAL_ALIGNMENT_LEFT))
+	var strip := HFlowContainer.new()
+	strip.custom_minimum_size.y = 130
+	col.add_child(strip)
+	var redraw := {}
+	redraw.call_ = func():
+		for c in strip.get_children():
+			c.queue_free()
+		for i in chosen.size():
+			var b := _pose_button(chosen[i], 100, i + 1)
+			b.pressed.connect(func():
+				chosen.remove_at(i)
+				redraw.call_.call())
+			strip.add_child(b)
+		if chosen.is_empty():
+			strip.add_child(UI.label("(none: the game's own frames)", 22, UI.PALE))
+	redraw.call_.call()
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	col.add_child(scroll)
+	var grid := HFlowContainer.new()
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(grid)
+	for n in Field.pose_names():
+		var b := _pose_button(n, 110, 0)
+		b.pressed.connect(func():
+			chosen.append(n)
+			redraw.call_.call())
+		grid.add_child(b)
+	head.add_child(UI.button("CLEAR", func():
+		chosen.clear()
+		redraw.call_.call()))
+	head.add_child(UI.button("DEFAULT", func():
+		chosen = Array(str(Tune.def_of(t)).split(",", false))
+		redraw.call_.call()))
+	head.add_child(UI.button("CANCEL", func(): layer.queue_free()))
+	head.add_child(UI.button("DONE", func():
+		Tune.v[t.key] = ",".join(chosen) if chosen.size() else str(Tune.def_of(t))
+		ref.update.call()
+		_save()
+		layer.queue_free(), "big"))
+
+
+## A pose to tap: its picture and name (and its place in the order).
+func _pose_button(pose: String, h: float, order: int) -> Button:
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(h * 1.15, h + 34)
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(1, 1, 1, 0.07)
+	box.set_corner_radius_all(12)
+	box.set_content_margin_all(4)
+	for st in ["normal", "hover", "pressed", "focus"]:
+		var bb: StyleBoxFlat = box.duplicate()
+		if st == "pressed":
+			bb.bg_color = Color(1, 0.85, 0.3, 0.3)
+		b.add_theme_stylebox_override(st, bb)
+	var v := VBoxContainer.new()
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_theme_constant_override("separation", 0)
+	b.add_child(v)
+	var pic := _thumb(pose, h - 6)
+	pic.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(pic)
+	var l := UI.label(("%d. " % order if order > 0 else "") + pose, 15, Color.WHITE)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	l.clip_text = true
+	v.add_child(l)
+	return b

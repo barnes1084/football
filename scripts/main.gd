@@ -95,6 +95,21 @@ func _shot(spec: String) -> void:
 			await _wait(0.5)
 			g.drill_snap()
 			await _wait(0.12)
+		"frames", "frames_pick":
+			# The FRAMES settings for running backs (and the picker).
+			Tune.dev = true
+			_open_settings(show_title)
+			await _wait(0.3)
+			var gi := 0
+			for t in Tune.visible_items():
+				if t.has("group"):
+					if t.group == "FRAMES: RB":
+						settings.show_page(gi)
+					gi += 1
+			if what == "frames_pick":
+				await _wait(0.2)
+				settings._open_picker(Tune.all_items().filter(func(t): return t.get("key", "") == "fr_RB_carry")[0], {update = func(): pass})
+			await _wait(0.5)
 		"drill_pre":
 			_drill = {play = "run", line = 5, qb = true, rb = true, lb = false, side = "offense", dl = 0.7, ol = 0.7}
 			_start_drill()

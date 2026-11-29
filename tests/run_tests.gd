@@ -35,6 +35,7 @@ func _init() -> void:
 	test_schedule()
 	test_season()
 	test_anim_speed()
+	test_frames()
 	test_full_games()
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -402,6 +403,25 @@ func test_anim_speed() -> void:
 	Tune.v.animAll = 1.5
 	check(is_equal_approx(Field.anim_speed(rb), 3.0), "each position has its own animation speed (RB %.2f)" % Field.anim_speed(rb))
 	check(is_equal_approx(Field.anim_speed(ol), 0.75), "and everyone's speed scales them all (OL %.2f)" % Field.anim_speed(ol))
+	Tune.reset()
+
+
+func test_frames() -> void:
+	Tune.reset()
+	var keys := Tune.all_items().filter(func(t): return t.get("type", "") == "frames")
+	check(keys.size() > 80, "every position has frame settings (%d)" % keys.size())
+	var g := user_offense(25.0, "dive")
+	var rb = g.players.filter(func(p): return p.role == "RB")[0]
+	var c = g.players.filter(func(p): return p.slot == "C")[0]
+	check(Field.frame(rb, "stance", 0) == "rb_set", "the back's stance is the game's own by default")
+	check(Field.frame(c, "stance", 0) == "snap", "the center has his own slot")
+	Tune.v.fr_RB_stance = "ready,hold2"
+	check(Field.frame(rb, "stance", 1) == "hold2", "picked frames are used, in turn")
+	Tune.v.fr_RB_run_up = "up2,nonsense,up4"
+	check(Field.frame(rb, "run_up", 1) == "up4", "names that aren't poses are skipped")
+	Tune.v.fr_RB_block = ""
+	check(Field.frame(rb, "block", 0) == Tune.frame_default("RB", "block").split(",")[0], "an empty list falls back to the game's own frames")
+	check("fr_QB_gun=" in Tune.defaults_text(), "frame settings are in COPY AS DEFAULTS")
 	Tune.reset()
 
 

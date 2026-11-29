@@ -6,7 +6,7 @@ class_name Tune
 
 const PATH := "user://tuning.json"
 
-const ITEMS := [
+const BASE_ITEMS := [
 	{group = "GAME"},
 	{key = "difficulty", label = "Difficulty", type = "choice", def = "normal", options = {"easy": "Rookie", "normal": "Pro", "hard": "All-Pro"}, note = "how good the computer's players are"},
 	{key = "gameSpeed", label = "Game speed", min = 0.4, max = 2, step = 0.05, def = 1, unit = "×"},
@@ -111,6 +111,71 @@ const ITEMS := [
 	{key = "simScore", label = "Other games: average points", min = 7, max = 40, step = 1, def = 20},
 ]
 
+## Which pictures each position uses, slot by slot (FRAMES tabs). Each
+## value is a list of pose names (assets/players/meta.json), comma
+## separated: an animation plays them in order; a stance picks one per
+## player.
+const FRAME_POSITIONS := [["QB", "Quarterback"], ["RB", "Running back"], ["FB", "Fullback"], ["WR", "Wide receiver"], ["TE", "Tight end"],
+	["C", "Center"], ["OL", "Offensive lineman"], ["DL", "Defensive lineman"], ["LB", "Linebacker"], ["CB", "Cornerback"], ["S", "Safety"]]
+const FRAME_SLOTS := [
+	["stance", "Stance before the snap", "one per player, in turn"],
+	["gun", "Shotgun stance", ""],
+	["run_side", "Running sideways", ""],
+	["run_up", "Running up the screen", ""],
+	["run_down", "Running down the screen", ""],
+	["run_diagup", "Running diagonally up", ""],
+	["run_diagdown", "Running diagonally down", ""],
+	["carry", "Running sideways with the ball", "up, down and diagonally the running frames are used, with the ball drawn on"],
+	["block", "Blocking (or taking on a block)", ""],
+	["set", "In the wall: setting the pocket", "the first frame is also the stance waiting for a man"],
+]
+const RUN_FRAMES := {
+	run_side = "side1,side2,side3,side4", run_up = "up1,up2,up3,up4", run_down = "down1,down2,down3,down4",
+	run_diagup = "diagup1,diagup2,diagup3,diagup4", run_diagdown = "diagdown1,diagdown2,diagdown3,diagdown4",
+}
+
+
+## Which slots a position has.
+static func frame_slots(pos: String) -> Array:
+	return FRAME_SLOTS.filter(func(s): return (s[0] != "gun" or pos == "QB") and (s[0] != "set" or pos in ["OL", "C"]))
+
+
+## A position's frames for a slot, as the game ships them.
+static func frame_default(pos: String, slot: String) -> String:
+	if RUN_FRAMES.has(slot):
+		return RUN_FRAMES[slot]
+	match slot:
+		"stance":
+			return {QB = "qb_under", RB = "rb_set", FB = "rb_set", WR = "set", TE = "set", C = "snap",
+				OL = "stance,stance2", DL = "stance,stance2", LB = "lb,lb2"}.get(pos, "ready")
+		"gun":
+			return "ready"
+		"carry":
+			return "carry1,burst,carry2,burst"
+		"block":
+			return {OL = "passblock", C = "passblock", DL = "lunge,block", LB = "block,push1", CB = "block,push1", S = "block,push1"}.get(pos, "push1,push2")
+		"set":
+			return "lb,lb2"
+	return "ready"
+
+
+static var _all := []
+
+
+## Every setting: the ones above, then the frames for each position.
+static func all_items() -> Array:
+	if _all.is_empty():
+		_all = BASE_ITEMS.duplicate()
+		for pos in FRAME_POSITIONS:
+			_all.append({group = "FRAMES: " + pos[0]})
+			for slot in frame_slots(pos[0]):
+				var t := {key = "fr_%s_%s" % [pos[0], slot[0]], label = "%s: %s" % [pos[1], slot[1]], type = "frames", def = frame_default(pos[0], slot[0])}
+				if slot[2] != "":
+					t.note = slot[2]
+				_all.append(t)
+	return _all
+
+
 ## The settings players see. Everything else is a developer setting: hidden
 ## and fixed at its default unless developer mode is on. Developer mode is
 ## always on in the sideload APK (export feature "dev_build"), never in the
@@ -132,7 +197,7 @@ static var _loaded := false
 
 
 static func items() -> Array:
-	return ITEMS
+	return all_items()
 
 
 static func ensure() -> void:
@@ -169,7 +234,7 @@ static func load_defaults_file(path := DEFAULTS_PATH) -> Array:
 	if cfg.load(path) != OK or not cfg.has_section("defaults"):
 		return unknown
 	var by_key := {}
-	for t in ITEMS:
+	for t in all_items():
 		if t.has("key"):
 			by_key[t.key] = t
 	for key in cfg.get_section_keys("defaults"):
@@ -201,7 +266,7 @@ static func defaults_text() -> String:
 		"",
 		"[defaults]",
 	]
-	for t in ITEMS:
+	for t in all_items():
 		if not t.has("key"):
 			lines.append("")
 			lines.append("; ---------- %s ----------" % t.group)
@@ -212,6 +277,8 @@ static func defaults_text() -> String:
 				about += " (true / false)"
 			"choice":
 				about += " (%s)" % ", ".join(t.options.keys().map(func(o): return "\"%s\"" % o))
+			"frames":
+				about += " (pose names, comma separated)"
 			_:
 				if t.get("pct", false):
 					about += " (%s to %s, as a fraction: 0.01 = 1%%)" % [_num(t.min), _num(t.max)]
@@ -225,7 +292,7 @@ static func defaults_text() -> String:
 		match t.get("type", ""):
 			"bool":
 				text = "true" if val else "false"
-			"choice":
+			"choice", "frames":
 				text = "\"%s\"" % val
 			_:
 				text = _num(val)
@@ -241,7 +308,7 @@ static func _num(x) -> String:
 
 
 static func reset() -> void:
-	for t in ITEMS:
+	for t in all_items():
 		if t.has("key"):
 			v[t.key] = _norm(t, def_of(t))
 
@@ -252,6 +319,8 @@ static func _norm(t: Dictionary, value):
 			return bool(value)
 		"choice":
 			return str(value) if t.options.has(str(value)) else str(t.def)
+		"frames":
+			return str(value).replace(" ", "")
 		_:
 			return clampf(float(value), float(t.min), float(t.max))
 
@@ -272,7 +341,7 @@ static func load_values() -> void:
 static func apply_saved(data: Dictionary) -> void:
 	reset()
 	dev = is_dev_build() or (can_toggle_dev() and bool(data.get("_dev", false)))
-	for t in ITEMS:
+	for t in all_items():
 		# Outside developer mode, only the player settings are taken from the save.
 		if t.has("key") and data.has(t.key) and (dev or t.key in PLAYER_KEYS):
 			var value = data[t.key]
@@ -292,7 +361,7 @@ static func save() -> void:
 		# The defaults at the time, so values never changed from them follow
 		# new defaults in a later version.
 		var defs := {}
-		for t in ITEMS:
+		for t in all_items():
 			if t.has("key"):
 				defs[t.key] = _norm(t, def_of(t))
 		data["_defaults"] = defs
@@ -306,7 +375,7 @@ static func set_dev(on: bool) -> void:
 		return
 	dev = on
 	if not on:
-		for t in ITEMS:
+		for t in all_items():
 			if t.has("key") and t.key not in PLAYER_KEYS:
 				v[t.key] = _norm(t, def_of(t))
 	save()
@@ -315,8 +384,8 @@ static func set_dev(on: bool) -> void:
 ## The items the settings screen shows right now.
 static func visible_items() -> Array:
 	if dev:
-		return ITEMS
-	return ITEMS.filter(func(t): return t.has("key") and t.key in PLAYER_KEYS)
+		return all_items()
+	return all_items().filter(func(t): return t.has("key") and t.key in PLAYER_KEYS)
 
 
 static func is_default(t: Dictionary) -> bool:

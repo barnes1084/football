@@ -195,6 +195,15 @@ computer's play.
 | `gridiron-north.aab` (Google Play) | Only the player settings |
 | The Godot editor or a desktop run | Tap the GRIDIRON NORTH title 7 times to turn developer mode on or off |
 
+The **FRAMES** tabs (one per position: quarterback, running back,
+fullback, receiver, tight end, center, offensive and defensive lineman,
+linebacker, corner, safety) pick which pictures each position uses: the
+stance before the snap, running sideways, up, down and on both diagonals,
+running with the ball, blocking, and (linemen) setting the pocket. Tap
+EDIT to open the picker: the chosen frames in order along the top (tap one
+to take it out), every pose below (tap to add it). An animation plays the
+frames in order; a stance gives each player one, in turn.
+
 The defaults live in **`default_settings.cfg`**: one line per setting with
 a comment saying what it is and its range. Tune the game in the APK, tap
 **COPY AS DEFAULTS**, paste it over the file and commit. After adding a
