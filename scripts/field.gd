@@ -248,9 +248,11 @@ func _sync_players() -> void:
 func pose_for(p) -> String:
 	var phase := g.phase
 	var moving: bool = p.vel.length() > 0.6
-	var cyc := int(p.dist / 0.9)
+	# How fast this position's frames turn over (the ANIMATION settings).
+	var anim := anim_speed(p)
+	var cyc := int(p.dist * anim / 0.9)
 	if p.act == "td" and phase == "dead":
-		return "catch2" if int(p.act_t * 3) % 2 == 0 else "carry2"
+		return "catch2" if int(p.act_t * 3 * anim) % 2 == 0 else "carry2"
 	if p.act == "tackled" or (p.down > 0 and p.act != "tackler" and p.act != "dive"):
 		return "down" if p.act_t > 0.25 or p.act != "tackled" else "lunge"
 	if p.act == "tackler":
@@ -299,10 +301,10 @@ func pose_for(p) -> String:
 			return "passblock"
 		if moving:
 			# Backpedaling into his set: short shuffle steps in the crouch.
-			return "lb" if int(p.dist / 0.35) % 2 == 0 else "lb2"
+			return "lb" if int(p.dist * anim / 0.35) % 2 == 0 else "lb2"
 		return "lb"
 	if p.engaged != null:
-		var push := int(Time.get_ticks_msec() / 220 + p.id) % 2 == 0
+		var push := int(Time.get_ticks_msec() * anim / 220.0 + p.id) % 2 == 0
 		if p.team == g.poss:
 			return "push1" if push else "push2"
 		# Driving into his man: low, leaning in, fists out.
@@ -344,6 +346,11 @@ func run_dir(p) -> String:
 	if a > 22.5:
 		return "diagdown"
 	return "side"
+
+
+## The animation speed for a player's position (1 = normal).
+static func anim_speed(p) -> float:
+	return float(Tune.v.get("anim" + p.role, 1.0)) * float(Tune.v.get("animAll", 1.0))
 
 
 func run_pose(p, cyc: int) -> String:

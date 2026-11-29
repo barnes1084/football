@@ -34,6 +34,7 @@ func _init() -> void:
 	test_quarter_keeps_kickoff()
 	test_schedule()
 	test_season()
+	test_anim_speed()
 	test_full_games()
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -389,6 +390,18 @@ func test_drill_run() -> void:
 	# You on defense, going after the runner.
 	var you := drill_reps({play = "run", line = 1, qb = false, rb = true, lb = false, side = "defense", dl = 0.7, ol = 0.7}, 4, true)
 	check(you.size() == 4, "run reps against you finish (%d)" % you.size())
+	Tune.reset()
+
+
+func test_anim_speed() -> void:
+	var g := user_offense(25.0, "dive")
+	var rb = g.players.filter(func(p): return p.role == "RB")[0]
+	var ol = g.players.filter(func(p): return p.role == "OL")[0]
+	Tune.v.animRB = 2.0
+	Tune.v.animOL = 0.5
+	Tune.v.animAll = 1.5
+	check(is_equal_approx(Field.anim_speed(rb), 3.0), "each position has its own animation speed (RB %.2f)" % Field.anim_speed(rb))
+	check(is_equal_approx(Field.anim_speed(ol), 0.75), "and everyone's speed scales them all (OL %.2f)" % Field.anim_speed(ol))
 	Tune.reset()
 
 
