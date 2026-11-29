@@ -41,6 +41,28 @@ PAD = 4
 
 # Extra poses from one-figure images: pose -> (file, pose on the sheets to match in height).
 EXTRA = {'passblock': ('pass_block.png', 'block')}
+# Extra sheets: rows of figures, left to right. `ref` is (a pose on this
+# sheet, a pose on the main sheets) whose heights should match; `scale_of`
+# sizes a sheet relative to another one instead, by a factor.
+EXTRA_SHEETS = {
+    'runner.png': {
+        'rows': [
+            ['rb_set', 'side1', 'side2', 'side3', 'side4'],
+            ['up1', 'up2', 'up3', 'up4'],
+            ['diagup1', 'diagup2', 'diagup3', 'diagup4'],
+            ['down1', 'down2', 'down3', 'down4'],
+            ['diagdown1', 'diagdown2', 'diagdown3', 'diagdown4'],
+        ],
+        'ref': ('side1', 'run1'),
+    },
+    # The quarterback under center and the center over the ball, drawn
+    # bigger: sized to the runner sheet's stance.
+    'presnap_qb_center.png': {
+        'rows': [['qb_under', 'snap']],
+        'scale_of': ('runner.png', 0.29),
+        'lying': {'snap'},
+    },
+}
 # The skin tones of the two sheets (a mid tone; shading keeps its lightness).
 SKIN_TONE = {'light': np.array([240, 178, 104]), 'dark': np.array([112, 50, 8])}
 
@@ -96,13 +118,25 @@ def uniform_mask(img, force_upright=None):
         score = [(-(right - c[1]) / w + (sizes[i] / sizes.max()) * 0.3 - (c[0] - top) / height * 0.3, i) for i, c in enumerate(cents)]
         cand = [(s, i) for s, i in score if (right - objs[i][1].start) < w * 0.4 and sizes[i] > 60]
     helmet = max(cand)[1] if cand else -1
+    head_band = None
+    if upright:
+        # The highest piece of uniform is the helmet; when it runs together
+        # with the shoulders (no outline between), only its head-high part is.
+        top_piece = min([i for i in range(n) if sizes[i] > 60] or range(n), key=lambda i: objs[i][0].start)
+        if objs[top_piece][0].start - top < height * 0.12 and objs[top_piece][0].stop - top > height * 0.42 and (helmet < 0 or objs[helmet][0].start - top > height * 0.12):
+            helmet = top_piece
+            head_band = top + height * 0.3
     hel_y = cents[helmet][0] if helmet >= 0 else top
     # Below the belt is pants: a little under the middle of what's left.
     body_top = objs[helmet][0].stop if helmet >= 0 else top
     belt = body_top + (bottom - body_top) * (0.42 if upright else 0.5)
     for i in range(n):
         m = lab == i + 1
-        if i == helmet:
+        if i == helmet and head_band is not None:
+            yy = np.arange(h)[:, None].repeat(w, axis=1)
+            region[m & (yy < head_band)] = 1
+            region[m & (yy >= head_band)] = 2
+        elif i == helmet:
             region[m] = 1
         elif not upright:
             # Lying down: the legs are at the back (left).
@@ -170,9 +204,87 @@ def main():
                     meta[name] = {'size': [w, h], 'foot': [foot_x, foot_y], 'top': int(rows_any.min())}
     for name, (fname, ref) in EXTRA.items():
         cut_extra(name, fname, ref, meta)
+    scales = {}
+    for fname, spec in EXTRA_SHEETS.items():
+        cut_sheet(fname, spec, meta, scales)
     with open(os.path.join(out, 'meta.json'), 'w') as f:
         json.dump(meta, f, indent=1)
     print('wrote', len(meta) - 1, 'poses')
+
+
+def recolor_and_save(name, a, meta, upright=True):
+    """Saves a figure (already scaled, background clear) in both skin tones,
+    with its uniform mask, and records where its feet are."""
+    a = a.copy()
+    a[..., 3] = np.where(a[..., 3] > 110, 255, 0)
+    px = a[..., :3].astype(float)
+    skin = (a[..., 3] > 0) & (px[..., 0] - px[..., 2] > 50) & (px.max(axis=2) > 50)
+    lum = px.mean(axis=2) / max(1.0, px[skin].mean(axis=1).mean()) if skin.any() else None
+    cut = np.pad(a, ((PAD, PAD), (PAD, PAD), (0, 0)))
+    skin = np.pad(skin, PAD)
+    lum = np.pad(lum, PAD, constant_values=1.0) if lum is not None else None
+    h, w = cut.shape[:2]
+    opaque = cut[..., 3] > 128
+    rows_any = np.nonzero(opaque.any(axis=1))[0]
+    foot_y = int(rows_any.max())
+    low = opaque[foot_y - 12:foot_y + 1].any(axis=0)
+    fx = np.nonzero(low)[0]
+    foot_x = int((fx.min() + fx.max()) / 2)
+    for skin_name, tone in SKIN_TONE.items():
+        out_img = cut.copy()
+        if lum is not None:
+            out_img[skin, :3] = np.clip(tone[None, :] * lum[skin][:, None], 0, 255).astype(np.uint8)
+        Image.fromarray(out_img).save(os.path.join(out, skin_name, name + '.png'))
+        region = uniform_mask(out_img, force_upright=upright)
+        mask = np.zeros((h, w, 4), np.uint8)
+        mask[region == 1] = [255, 0, 0, 255]
+        mask[region == 2] = [0, 255, 0, 255]
+        Image.fromarray(mask).save(os.path.join(out, skin_name, name + '_mask.png'))
+    meta[name] = {'size': [w, h], 'foot': [foot_x, foot_y], 'top': int(rows_any.min())}
+
+
+def sheet_figures(fname):
+    """The figures on a sheet as (y0, x0, rgba crop), in reading order."""
+    a = key_out(np.asarray(Image.open(os.path.join(src_dir, fname)).convert('RGBA')))
+    fg = a[..., 3] > 40
+    lab, _ = ndimage.label(ndimage.binary_dilation(fg, iterations=3))
+    figs = []
+    for i, sl in enumerate(ndimage.find_objects(lab)):
+        if (sl[0].stop - sl[0].start) * (sl[1].stop - sl[1].start) < 2000:
+            continue
+        m = (lab[sl] == i + 1) & fg[sl]
+        crop = a[sl].copy()
+        crop[~m] = 0
+        ys, xs = np.nonzero(m)
+        crop = crop[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+        figs.append((sl[0].start + ys.min() + crop.shape[0] / 2, sl[1].start + xs.min(), crop))
+    # Rows first (figures whose middles are within 100 px share a row), then left to right.
+    figs.sort(key=lambda f: f[0])
+    rows = []
+    for f in figs:
+        if rows and abs(f[0] - rows[-1][0][0]) < 100:
+            rows[-1].append(f)
+        else:
+            rows.append([f])
+    return [sorted(r, key=lambda f: f[1]) for r in rows]
+
+
+def cut_sheet(fname, spec, meta, scales):
+    rows = sheet_figures(fname)
+    names = spec['rows']
+    assert [len(r) for r in rows] == [len(r) for r in names], (fname, [len(r) for r in rows])
+    if 'ref' in spec:
+        own, main = spec['ref']
+        fig = [f for r, nr in zip(rows, names) for f, n in zip(r, nr) if n == own][0][2]
+        scale = (meta[main]['foot'][1] - meta[main]['top']) / fig.shape[0]
+    else:
+        other, factor = spec['scale_of']
+        scale = scales[other] * factor
+    scales[fname] = scale
+    for r, nr in zip(rows, names):
+        for (_, _, crop), name in zip(r, nr):
+            img = Image.fromarray(crop).resize((max(1, round(crop.shape[1] * scale)), max(1, round(crop.shape[0] * scale))), Image.LANCZOS)
+            recolor_and_save(name, np.asarray(img), meta, name not in spec.get('lying', set()))
 
 
 def cut_extra(name, fname, ref, meta):

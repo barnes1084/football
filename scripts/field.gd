@@ -4,7 +4,15 @@
 class_name Field
 extends Node2D
 
-const POSES_RUN := ["run1", "run2", "run3", "run4", "run5"]
+const POSES_RUN := ["side1", "side2", "side3", "side4"]
+## Running frames by direction on screen (art-source/runner.png).
+const RUN_DIRS := {
+	side = ["side1", "side2", "side3", "side4"],
+	up = ["up1", "up2", "up3", "up4"],
+	down = ["down1", "down2", "down3", "down4"],
+	diagup = ["diagup1", "diagup2", "diagup3", "diagup4"],
+	diagdown = ["diagdown1", "diagdown2", "diagdown3", "diagdown4"],
+}
 const POSES_CARRY := ["carry1", "burst", "carry2", "burst"]
 const SHADER := """
 shader_type canvas_item;
@@ -50,6 +58,9 @@ var shadows: Node2D
 var actors: Node2D
 var overlay: Node2D
 var sprites := {}  # P -> Sprite2D
+## The ball carrier is running up, down or on a diagonal: those frames don't
+## show the ball, so it's drawn at his chest.
+var carrier_ball := false
 var _players_key := []
 
 
@@ -212,6 +223,7 @@ func _sync_players() -> void:
 			s.material = mat
 			actors.add_child(s)
 			sprites[p] = s
+	carrier_ball = false
 	var sc: float = player_scale() * k / 56.5
 	if g.drill and g.drill_five:
 		sc *= 0.75
@@ -249,14 +261,21 @@ func pose_for(p) -> String:
 		return "layout"
 	if phase == "presnap" or (phase == "kick" and p != g.qb):
 		if moving:
-			return POSES_RUN[cyc % 5]
+			return run_pose(p, cyc)
 		match p.role:
-			"OL", "DL":
+			"OL":
+				# The center bends over the ball.
+				if p.slot == "C":
+					return "snap"
+				return "stance" if p.id % 2 == 0 or g.drill else "stance2"
+			"DL":
 				return "stance" if p.id % 2 == 0 or g.drill else "stance2"
 			"QB":
-				return "hold"
+				# Under center, hands under the center; in the shotgun, set and waiting.
+				var depth := absf(p.at.x - g.los_x())
+				return "qb_under" if depth < 2.5 else "ready"
 			"RB", "FB":
-				return "ready"
+				return "rb_set"
 			"WR", "TE":
 				return "set"
 			"LB":
@@ -294,8 +313,8 @@ func pose_for(p) -> String:
 		if not moving:
 			return "hold" if p == g.qb else "hold2"
 		if p == g.qb and g.off_call.get("kind", "") == "pass" and not g.past_los:
-			return "hold" if not moving else POSES_CARRY[cyc % 4]
-		return POSES_CARRY[cyc % 4]
+			return "hold" if not moving else _carry_pose(p, cyc)
+		return _carry_pose(p, cyc)
 	if phase == "live" and not g.ball.is_empty():
 		var bp := g.ball_pos()
 		if Vector2(bp.x, bp.y).distance_to(p.at) < 2.6 and bp.z > 0.6:
@@ -303,10 +322,42 @@ func pose_for(p) -> String:
 	if phase == "dead" and not moving:
 		return "stand" if p.role not in ["OL", "DL"] else "ready"
 	if moving:
-		return POSES_RUN[cyc % 5]
+		return run_pose(p, cyc)
 	if p.team != g.poss:
 		return "lb" if p.role in ["LB", "S", "CB"] else "ready"
 	return "ready" if p.role != "QB" else "hold"
+
+
+## Which way a player is running on screen: "side", "up", "down",
+## "diagup" or "diagdown".
+func run_dir(p) -> String:
+	var v := Vector2(absf(p.vel.x), p.vel.y * sq)
+	if v.length() < 0.01:
+		return "side"
+	var a := rad_to_deg(atan2(v.y, v.x))
+	if a <= -67.5:
+		return "up"
+	if a < -22.5:
+		return "diagup"
+	if a >= 67.5:
+		return "down"
+	if a > 22.5:
+		return "diagdown"
+	return "side"
+
+
+func run_pose(p, cyc: int) -> String:
+	return RUN_DIRS[run_dir(p)][cyc % 4]
+
+
+## The ball carrier: the ball-in-arm frames running sideways; the
+## direction frames (with the ball drawn on) up, down and on a diagonal.
+func _carry_pose(p, cyc: int) -> String:
+	var d := run_dir(p)
+	if d == "side":
+		return POSES_CARRY[cyc % 4]
+	carrier_ball = true
+	return RUN_DIRS[d][cyc % 4]
 
 
 func text(ci: CanvasItem, s: String, pos: Vector2, size: int, color: Color, outline := 8) -> void:
@@ -530,6 +581,16 @@ class Overlay:
 		# The ball, when it's not in someone's hands.
 		var b := g.ball_pos()
 		var in_hands := g.carrier != null and g.phase in ["live", "dead"]
+		# Before the snap the center has it in his hand.
+		if g.phase == "presnap" and g.players.any(func(p): return p.slot == "C" and p.team == g.poss):
+			in_hands = true
+		if in_hands and f.carrier_ball and g.carrier != null:
+			# Tucked at the carrier's chest.
+			var cb := Field.ball_tex()
+			var cs := k * 0.6 / cb.get_width()
+			draw_set_transform(f.P(g.carrier.at.x + g.carrier.face * 0.25, g.carrier.at.y + 0.05, 1.05), 0.4 * g.carrier.face, Vector2(cs, cs))
+			draw_texture(cb, -cb.get_size() / 2)
+			draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
 		if not in_hands:
 			var bt := Field.ball_tex()
 			var at: Vector2 = f.P(b.x, b.y, b.z)

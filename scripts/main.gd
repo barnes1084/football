@@ -95,6 +95,12 @@ func _shot(spec: String) -> void:
 			await _wait(0.5)
 			g.drill_snap()
 			await _wait(0.12)
+		"drill_pre":
+			_drill = {play = "run", line = 5, qb = true, rb = true, lb = false, side = "offense", dl = 0.7, ol = 0.7}
+			_start_drill()
+			await _wait(0.6)
+			_shot_save(file)
+			return
 		"drill_run":
 			# A run with everyone on: 5 on 5, quarterback, back, linebackers.
 			_drill = {play = "run", line = 5, qb = true, rb = true, lb = true, side = "offense", dl = 0.7, ol = 0.7}

@@ -152,7 +152,13 @@ The players are cut from the two sprite sheets in `art-source/`
 dark skin) by `tools/cut_players.py`. It writes one image per pose to
 `assets/players/`, plus a mask for each that marks the helmet and the
 uniform, so the game can paint any team's colors on the same art with a
-shader. Run it again after changing the sheets:
+shader. More art comes from smaller sheets in `art-source/`: the blocking
+stance (`pass_block.png`), the quarterback under center and the center over
+the ball (`presnap_qb_center.png`), and a runner sheet (`runner.png`: the
+backs' stance and running frames side-on, up, down and on both diagonals,
+picked by which way a player runs on screen). The tool scales them to match
+the main sheets and recolors their skin for both skin tones. Run it again
+after changing any sheet:
 
 ```
 python3 tools/cut_players.py    # needs numpy, scipy, pillow

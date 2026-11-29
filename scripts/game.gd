@@ -493,6 +493,22 @@ func _split_lines() -> void:
 		elif p.role == "DL":
 			p.at.x = lx + d * split * 0.55
 		p.tgt = p.at
+	_qb_behind_center()
+
+
+## A quarterback under center sets up right behind the center, hands under
+## him (a shotgun quarterback stays back where he lined up).
+func _qb_behind_center() -> void:
+	var c: P = null
+	for p: P in players:
+		if p.team == poss and p.slot == "C":
+			c = p
+	if c == null or qb == null or not players.has(qb):
+		return
+	var d: int = dir[poss]
+	if absf(qb.at.x - los_x()) < 2.5:
+		qb.at = Vector2(c.at.x - d * Tune.v.qbUnderCenter, c.at.y)
+		qb.tgt = qb.at
 
 
 ## Routes, blocks and coverage for the play called.
@@ -2069,6 +2085,7 @@ func _drill_setup() -> void:
 		else:
 			rb.job = "block"
 	carrier = qb
+	_qb_behind_center()
 	controlled = middle if drill_cfg.side == "defense" else null
 	var hint := ""
 	match drill_cfg.side:
