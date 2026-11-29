@@ -96,6 +96,9 @@ players you switch on. The buttons along the bottom:
   the quarterback or the ball carrier, or watch the computer play both.
 - Each line's power, **RESET** (clears the record) and **EXIT**.
 
+The drill uses the same view as a game (the Field view setting): with
+"Whole field", both sidelines are in view above the drill's buttons.
+
 A rep ends with a sack, a tackle (the gain is shown), a breakaway of 10+
 yards, or after 6 seconds. The panel at the top keeps the record (sacks on
 a pass rush; yards a carry and stuffs on a run) and shows how far the

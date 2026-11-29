@@ -46,6 +46,7 @@ var sq := 0.55
 ## Room at the top of the screen kept for the scoreboard, in pixels.
 const TOP_PX := 140.0
 const BOTTOM_PX := 16.0
+const DRILL_BAR_PX := 215.0
 ## How much past each sideline the whole-field view shows, in yards.
 const SIDE_MARGIN := 2.5
 var cam := Vector2(50, 26.67)
@@ -115,15 +116,10 @@ func set_game(game: Game) -> void:
 func layout() -> void:
 	view = get_viewport_rect().size
 	sq = Tune.v.fieldTilt
-	if g != null and g.drill:
-		# The line drill: up close; for five on five, farther out and seen
-		# from higher up so every matchup has its own lane.
-		k = view.x / (26.0 if g.drill_five else 16.0)
-		if g.drill_five:
-			sq = 0.95
-	elif whole_field():
-		# Zoom out until both sidelines fit under the scoreboard.
-		k = (view.y - TOP_PX - BOTTOM_PX) / ((Game.FIELD_W + SIDE_MARGIN * 2) * sq)
+	if whole_field():
+		# Zoom out until both sidelines fit under the scoreboard (and, in
+		# the line drill, above its buttons).
+		k = (view.y - TOP_PX - bottom_px()) / ((Game.FIELD_W + SIDE_MARGIN * 2) * sq)
 	else:
 		k = view.x / Tune.v.fieldZoom
 
@@ -134,7 +130,12 @@ static func player_scale() -> float:
 
 
 func whole_field() -> bool:
-	return Tune.v.fieldView == "sidelines" and not (g != null and g.drill)
+	return Tune.v.fieldView == "sidelines"
+
+
+## Room kept clear at the bottom: the line drill's two rows of buttons.
+func bottom_px() -> float:
+	return DRILL_BAR_PX if g != null and g.drill else BOTTOM_PX
 
 
 func P(x: float, y: float, z := 0.0) -> Vector2:
@@ -225,8 +226,6 @@ func _sync_players() -> void:
 			sprites[p] = s
 	carrier_ball = false
 	var sc: float = player_scale() * k / 56.5
-	if g.drill and g.drill_five:
-		sc *= 0.75
 	for p in g.players:
 		var s: Sprite2D = sprites[p]
 		var pose := pose_for(p)
@@ -624,7 +623,7 @@ class Overlay:
 			draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
 		# A marker over your player.
 		var c = g.controlled
-		if c != null and g.phase in ["presnap", "live"] and not g.drill:
+		if c != null and g.phase in ["presnap", "live"]:
 			var m := Field.meta("stand")
 			var head: Vector2 = f.P(c.at.x, c.at.y) - Vector2(0, (m.foot[1] - m.top) * Field.player_scale() * k / 56.5 + k * 0.5)
 			var s := maxf(k * 0.35, 12.0)
